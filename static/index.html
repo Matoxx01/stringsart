@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>String Art Simulator</title>
+    <link rel="stylesheet" href="index.css">
+</head>
+<body>
+    <div class="container">
+        <h1>🎨 String Art Simulator</h1>
+        
+        <div class="explanation">
+            <h2>¿Qué es String Art?</h2>
+            <p><strong>String Art</strong> es una técnica artística que crea imágenes usando solo hilo tensado entre clavijas dispuestas en círculo. El algoritmo analiza una imagen y calcula la secuencia óptima de líneas entre 240 puntos para recrear la imagen original.</p>
+            <p><strong>Instrucciones:</strong> Sube una imagen, pega la secuencia de números generada por el código Python, y observa cómo se construye el arte paso a paso.</p>
+        </div>
+        <div class="upload-section">
+            <input type="file" id="imageInput" class="file-input" accept="image/*">
+            <label for="imageInput" class="upload-btn">📁 Seleccionar Imagen</label>
+            <p style="margin-top: 15px; color: #666;">Formatos soportados: JPG, PNG, GIF</p>
+        </div>
+        <div class="sequence-input">
+            <h3>Secuencia de Líneas (del código Python):</h3>
+            <textarea id="sequenceInput" class="sequence-textarea" placeholder="Pega aquí la secuencia de números separados por comas (ej: 0,45,123,67,...)"></textarea>
+        </div>
+        <div class="canvas-container">
+            <div class="canvas-section original">
+                <h3>Imagen Original</h3>
+                <canvas id="originalCanvas" width="400" height="400"></canvas>
+            </div>
+            <div class="canvas-section string-art">
+                <h3>String Art</h3>
+                <canvas id="stringCanvas" width="400" height="400"></canvas>
+            </div>
+        </div>
+        <div class="step-display">
+            <h3>Paso Actual</h3>
+            <div class="step-numbers" id="stepDisplay">Pin 0 → Pin 0</div>
+        </div>
+        <div class="controls">
+            <h3>Controles de Animación</h3>
+            
+            <div class="progress-info">
+                <span id="progressInfo">Línea: 0 / 0</span>
+            </div>
+            <div class="control-row">
+                <button id="startBtn" class="btn btn-primary">▶️ Iniciar</button>
+                <button id="pauseBtn" class="btn btn-secondary" disabled>⏸️ Pausar</button>
+                <button id="prevBtn" class="btn btn-warning">⏮️ Anterior</button>
+                <button id="nextBtn" class="btn btn-success">⏭️ Siguiente</button>
+                <button id="resetBtn" class="btn btn-secondary">🔄 Reiniciar</button>
+            </div>
+            <div class="control-row">
+                <div class="speed-control">
+                    <label for="speedSlider">Velocidad:</label>
+                    <input type="range" id="speedSlider" class="speed-slider" min="1" max="10000" value="500">
+                    <span id="speedDisplay">500ms</span>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script src="index.js"></script>
+</body>
+</html>
