@@ -368,6 +368,50 @@ handleEscKey(event) {
 // Initialize the application when page loads
 document.addEventListener('DOMContentLoaded', () => {
     new StringArtGenerator();
+ 
+    (function(){
+        const helpBtn = document.getElementById('minDistanceHelpBtn');
+        const tooltip = document.getElementById('minDistanceHelp');
+
+        if(!helpBtn || !tooltip) return;
+
+        function showTooltip() {
+            tooltip.hidden = false;
+            tooltip.setAttribute('data-visible', 'true');
+            helpBtn.setAttribute('aria-expanded', 'true');
+        }
+        function hideTooltip() {
+            tooltip.hidden = true;
+            tooltip.removeAttribute('data-visible');
+            helpBtn.setAttribute('aria-expanded', 'false');
+        }
+
+        // mouse & keyboard
+        helpBtn.addEventListener('mouseenter', showTooltip);
+        helpBtn.addEventListener('mouseleave', hideTooltip);
+        helpBtn.addEventListener('focus', showTooltip);
+        helpBtn.addEventListener('blur', hideTooltip);
+
+        // click / tap toggles (útil en móvil)
+        helpBtn.addEventListener('click', function(e){
+            const visible = tooltip.getAttribute('data-visible') === 'true';
+            if(visible) hideTooltip(); else showTooltip();
+            // evitar que el click propague y cierre por el document listener inmediatamente:
+            e.stopPropagation();
+        });
+
+        // cerrar con Esc
+        document.addEventListener('keydown', function(e){
+            if(e.key === 'Escape') hideTooltip();
+        });
+
+        // cerrar si hacen click fuera
+        document.addEventListener('click', function(e){
+            if (!helpBtn.contains(e.target) && !tooltip.contains(e.target)) {
+                hideTooltip();
+            }
+        });
+    })();
 
     document.getElementById("satisfactionForm").addEventListener("submit", async function(e) {
     e.preventDefault();

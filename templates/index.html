@@ -34,10 +34,32 @@
                             <label for="pins">Número de Pines o Clavos:</label>
                             <input type="number" id="pins" name="pins" value="240" min="50" max="500">
                         </div>
-                        <div class="form-group">
-                            <label for="minDistance">Distancia Mínima:</label>
-                            <input type="number" id="minDistance" name="min_distance" value="30" min="5" max="100">
-                        </div>
+                        <div class="form-group help-wrapper">
+                            <div class="label-row">
+                                <label for="minDistance">Distancia Mínima:</label>
+                                <button type="button"
+                                        class="help-btn plain"
+                                        aria-haspopup="true"
+                                        aria-controls="minDistanceHelp"
+                                        aria-expanded="false"
+                                        id="minDistanceHelpBtn"
+                                        tabindex="0">
+                                <img src="/assets/info.svg" alt="Ayuda" class="help-icon">
+                                </button>
+                            </div>
+
+                            <input type="number" id="minDistance" name="min_distance" value="30" min="5" max="100" aria-describedby="minDistanceHelp">
+
+                            <div id="minDistanceHelp" class="tooltip above" role="tooltip" hidden>
+                                Define la separación mínima entre dos pines consecutivos que pueden unirse con un hilo. 
+                                <br><br>
+                                • Se mide en cantidad de pines alrededor del círculo (no en píxeles).  <br>
+                                • Un valor pequeño permite líneas cortas y más detalle local.  <br>
+                                • Un valor grande obliga a usar líneas más largas que cruzan el círculo, generando un efecto más abstracto.  
+                                <br><br>
+                                Ejemplo: con 240 pines, un valor de 30 equivale a unos 45° de separación.
+                            </div>
+                            </div>
                         <div class="form-group">
                             <label for="maxLines">Máximo de Líneas:</label>
                             <input type="number" id="maxLines" name="max_lines" value="4000" min="500" max="10000">
