@@ -1,9 +1,9 @@
 fastapi
 uvicorn
-python-multipart
-jinja2
 numpy
 pillow
-python-dotenv
 numba
+scipy
+python-dotenv
+jinja2
 pydantic

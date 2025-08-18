@@ -14,6 +14,19 @@ from numba import jit, prange
 import concurrent.futures
 from functools import lru_cache
 from typing import Optional
+import create_points as cp
+from email.mime.multipart import MIMEMultipart
+from email.mime.image import MIMEImage
+from datetime import datetime, timedelta, time as dt_time
+try:
+    from zoneinfo import ZoneInfo
+except Exception:
+    ZoneInfo = None
+import hashlib
+from pydantic import BaseModel
+# lock para evitar condiciones de carrera al escribir images.json
+images_lock = asyncio.Lock()
+IMAGES_JSON_PATH = "images.json"
 
 
 app = FastAPI(
@@ -43,167 +56,174 @@ app.add_middleware(
 app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
 
-# Variables globales para el algoritmo de string art
-IMG_WIDTH = 500
-IMG_HEIGHT = 500
-IMG_SIZE_SQ = 250000
-pin_coords = np.zeros((240, 2), dtype=np.float64)
-source_image = np.array([])
-line_cache = {}
-line_indices = {}
+# ---------- Helpers para images.json ----------
+def _load_images_json():
+    if not os.path.exists(IMAGES_JSON_PATH):
+        return []
+    try:
+        with open(IMAGES_JSON_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return []
 
-@jit(nopython=True)
-def bresenham_line(x0, y0, x1, y1):
-    """Fast Bresenham line algorithm with Numba JIT compilation"""
-    points = []
-    
-    dx = abs(x1 - x0)
-    dy = abs(y1 - y0)
-    
-    sx = 1 if x0 < x1 else -1
-    sy = 1 if y0 < y1 else -1
-    
-    err = dx - dy
-    
+def _save_images_json(data):
+    # escritura atómica simple
+    tmp = IMAGES_JSON_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, IMAGES_JSON_PATH)
+
+async def register_image_record(data_uri: str, raw_bytes: bytes):
+    """
+    Guarda en images.json {hash, image (data-uri), first_seen}
+    No duplica registros: compara por hash (MD5 de raw_bytes).
+    """
+    img_hash = hashlib.md5(raw_bytes).hexdigest()
+    async with images_lock:
+        images = _load_images_json()
+        # evitar duplicados
+        if any(item.get("hash") == img_hash for item in images):
+            return {"added": False, "hash": img_hash}
+        record = {
+            "hash": img_hash,
+            "image": data_uri,           # data:image/png;base64,xxxx
+            "first_seen": datetime.utcnow().isoformat() + "Z"
+        }
+        images.append(record)
+        _save_images_json(images)
+        return {"added": True, "hash": img_hash}
+
+# ------------------------------------------------------
+
+async def send_weekly_report():
+    """
+    Construye el HTML a partir de templates/mail.html y envía el correo HTML
+    con las imágenes adjuntadas inline (CID). Luego vacía images.json.
+    """
+    if not TO or not SMTP_USER or not SMTP_PASS:
+        print("No se enviará reporte semanal: faltan variables de entorno.")
+        return
+
+    # Cargar imágenes registradas
+    images = _load_images_json()
+    if not images:
+        print("No hay imágenes registradas esta semana. No se enviará correo.")
+        return
+
+    # Renderizar plantilla Jinja2 — la plantilla usará src="cid:{{ img.hash }}"
+    try:
+        template = templates.env.get_template("mail.html")
+        html_body = template.render({
+            "images": images,
+            "count": len(images),
+            "generated_at": datetime.utcnow().isoformat() + "Z"
+        })
+    except Exception as e:
+        print("Error renderizando plantilla mail.html:", e)
+        html_body = "<p>Reporte semanal generado pero hubo un error al renderizar la plantilla.</p>"
+
+    # Construir mensaje multipart/related (HTML + imágenes inline)
+    msg_root = MIMEMultipart("related")
+    subject = f"📸 Registro semanal de imágenes ({len(images)})"
+    msg_root["Subject"] = subject
+    msg_root["From"] = SMTP_USER
+    msg_root["To"] = TO
+
+    # multipart/alternative dentro de related para texto y html
+    from email.mime.text import MIMEText as _MIMEText
+    msg_alternative = MIMEMultipart("alternative")
+    msg_root.attach(msg_alternative)
+
+    # Texto plano fallback
+    text_fallback = "Resumen semanal de imágenes. Si no ve el HTML, use un cliente que soporte HTML."
+    msg_alternative.attach(_MIMEText(text_fallback, "plain", "utf-8"))
+    msg_alternative.attach(_MIMEText(html_body, "html", "utf-8"))
+
+    # Adjuntar cada imagen como MIMEImage con Content-ID = <hash>
+    attached_any = False
+    for img in images:
+        data_uri = img.get("image", "")
+        # extraer base64
+        try:
+            b64part = data_uri.split(",", 1)[1]
+            raw = base64.b64decode(b64part)
+        except Exception as e:
+            print("Warning: no se pudo decodificar imagen:", e)
+            continue
+
+        # detectar tipo con Pillow (más robusto que imghdr)
+        try:
+            pil_img = Image.open(io.BytesIO(raw))
+            img_format = pil_img.format  # e.g. 'PNG', 'JPEG'
+            subtype = img_format.lower() if img_format else "png"
+        except Exception:
+            subtype = "png"
+
+        try:
+            mime_img = MIMEImage(raw, _subtype=subtype)
+            # Content-ID para usar en el HTML: cid:hash
+            cid = img.get("hash") or hashlib.md5(raw).hexdigest()
+            mime_img.add_header("Content-ID", f"<{cid}>")
+            mime_img.add_header("Content-Disposition", "inline", filename=f"{cid}.{subtype}")
+            msg_root.attach(mime_img)
+            attached_any = True
+        except Exception as e:
+            print("Warning: no se pudo adjuntar imagen:", e)
+            continue
+
+    # Envío SMTP
+    try:
+        with smtplib.SMTP(SMTP_SERVER, SMTP_PORT) as server:
+            # si el servidor es local de debug (puerto 1025) quizás no soporte starttls/login
+            if not (SMTP_SERVER in ("localhost", "127.0.0.1") and SMTP_PORT in (1025,)):
+                server.starttls()
+                server.login(SMTP_USER, SMTP_PASS)
+            server.sendmail(SMTP_USER, [TO], msg_root.as_string())
+        print("Reporte semanal enviado correctamente.")
+        # Vaciar images.json después de enviar para no reenviar las mismas imágenes
+        async with images_lock:
+            _save_images_json([])
+    except Exception as e:
+        print("Error al enviar reporte semanal:", e)
+
+async def schedule_weekly_report():
+    """
+    Programa el envío para el próximo miércoles 00:00 (zona America/Santiago si está disponible).
+    Luego se repite cada semana.
+    """
+    tz = None
+    try:
+        tz = ZoneInfo("America/Santiago") if ZoneInfo is not None else None
+    except Exception:
+        tz = None
+
     while True:
-        points.append((int(x0), int(y0)))
-        
-        if x0 == x1 and y0 == y1:
-            break
-            
-        e2 = 2 * err
-        if e2 > -dy:
-            err -= dy
-            x0 += sx
-        if e2 < dx:
-            err += dx
-            y0 += sy
-    
-    return points
+        now = datetime.now(tz) if tz else datetime.utcnow()
+        # En Python: Monday=0 ... Sunday=6. Wednesday = 2
+        target_weekday = 2
+        days_ahead = (target_weekday - now.weekday() + 7) % 7
+        target_date = (now + timedelta(days=days_ahead)).date()
+        # objetivo: target_date a las 00:00 en tz
+        if tz:
+            target = datetime.combine(target_date, dt_time.min).replace(tzinfo=tz)
+        else:
+            target = datetime.combine(target_date, dt_time.min)
 
-@lru_cache(maxsize=240*240//2)
-def get_line_pixels(pin1, pin2, pins_count):
-    """Get pixel indices for a line between two pins - CACHED"""
-    x0, y0 = pin_coords[pin1]
-    x1, y1 = pin_coords[pin2]
-    
-    points = bresenham_line(x0, y0, x1, y1)
-    
-    # Convert to 1D indices, filtering out of bounds
-    indices = []
-    for x, y in points:
-        if 0 <= x < IMG_WIDTH and 0 <= y < IMG_HEIGHT:
-            indices.append(y * IMG_WIDTH + x)
-    
-    return np.array(indices, dtype=np.int32)
+        # Si ya pasó el target de hoy, programar la próxima semana
+        if target <= now:
+            target = target + timedelta(days=7)
 
-@jit(nopython=True)
-def calculate_line_error_fast(error, indices):
-    """Fast line error calculation with Numba"""
-    total = 0.0
-    for idx in indices:
-        if 0 <= idx < len(error):
-            total += error[idx]
-    return total
+        sleep_seconds = (target - now).total_seconds()
+        print(f"schedule_weekly_report: durmiendo {sleep_seconds} s hasta {target.isoformat()}")
+        await asyncio.sleep(sleep_seconds)
 
-@jit(nopython=True)
-def update_error_fast(error, indices, weight):
-    """Fast error update with Numba"""
-    for idx in indices:
-        if 0 <= idx < len(error):
-            error[idx] -= weight
-
-def process_image_and_generate_sequence(image_bytes, pins=240, min_distance=30, max_lines=4000, line_weight=30):
-    """Process uploaded image and generate string art sequence"""
-    global IMG_WIDTH, IMG_HEIGHT, IMG_SIZE_SQ, source_image, pin_coords
-    
-    # Load image from bytes
-    img = Image.open(io.BytesIO(image_bytes))
-    
-    # Resize if image is too large for faster processing
-    max_size = 800
-    if max(img.size) > max_size:
-        img.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
-    
-    # Convert to grayscale if needed
-    if img.mode != 'L':
-        img = img.convert('L')
-    
-    # Update dimensions
-    IMG_WIDTH, IMG_HEIGHT = img.size
-    IMG_SIZE_SQ = IMG_WIDTH * IMG_HEIGHT
-    
-    # Convert to numpy array
-    source_image = np.array(img, dtype=np.float64).flatten()
-    
-    # Calculate pin coordinates
-    center_x = IMG_WIDTH / 2
-    center_y = IMG_HEIGHT / 2
-    radius = min(IMG_WIDTH, IMG_HEIGHT) / 2 - 1
-    
-    # Vectorized calculation using numpy
-    angles = np.linspace(0, 2 * np.pi, pins, endpoint=False)
-    pin_coords = np.zeros((pins, 2), dtype=np.float64)
-    pin_coords[:, 0] = np.floor(center_x + radius * np.cos(angles))
-    pin_coords[:, 1] = np.floor(center_y + radius * np.sin(angles))
-    
-    # Initialize error array
-    error = 255.0 - source_image.copy()
-    
-    line_sequence = [0]
-    current_pin = 0
-    last_pins = set()
-    max_last_pins = 20
-    
-    # Pre-calculate valid pin offsets
-    valid_offsets = list(range(min_distance, pins - min_distance))
-    
-    for line_num in range(max_lines):
-        best_pin = -1
-        max_err = 0.0
-        best_indices = None
-        
-        # Find valid candidates
-        candidates = []
-        for offset in valid_offsets:
-            test_pin = (current_pin + offset) % pins
-            
-            # Skip if pin was used recently
-            if test_pin in last_pins:
-                continue
-                
-            candidates.append(test_pin)
-        
-        if not candidates:
-            break
-            
-        # Find best candidate
-        for test_pin in candidates:
-            indices = get_line_pixels(min(current_pin, test_pin), max(current_pin, test_pin), pins)
-            line_err = calculate_line_error_fast(error, indices)
-            
-            if line_err > max_err:
-                max_err = line_err
-                best_pin = test_pin
-                best_indices = indices
-        
-        if best_pin == -1:
-            break
-        
-        # Add best pin to sequence
-        line_sequence.append(best_pin)
-        
-        # Update error array
-        update_error_fast(error, best_indices, line_weight)
-        
-        # Update last pins tracking
-        last_pins.add(best_pin)
-        if len(last_pins) > max_last_pins:
-            last_pins.pop()
-        
-        current_pin = best_pin
-    
-    return line_sequence
+        # En el momento exacto: enviar reporte
+        try:
+            await send_weekly_report()
+        except Exception as e:
+            print("Error en envío semanal:", e)
+        # pequeño sleep para evitar reentradas inmediatas
+        await asyncio.sleep(1)
 
 def generate_circle_template(pins=240, point_size=20, image_size=60, circle_size=53, outer_circle=56, line_width=20):
     """Generate circle template for printing"""
@@ -265,9 +285,27 @@ async def process_image(
         image_bytes = await image.read()
         
         # Generate sequence
-        sequence = process_image_and_generate_sequence(
-            image_bytes, pins, min_distance, max_lines, line_weight
-        )
+        # Guardar la imagen subida en la ruta que espera create_points.py
+        temp_path = "./image.jpg"
+        with open(temp_path, "wb") as f:
+            f.write(image_bytes)
+
+        # Ajustar parámetros del módulo create_points
+        cp.PINS = pins
+        cp.MIN_DISTANCE = min_distance
+        cp.MAX_LINES = max_lines
+        cp.LINE_WEIGHT = line_weight
+
+        try:
+            # Llamar al main() de create_points para generar la secuencia
+            sequence = cp.main()
+        finally:
+            # Intentar borrar el archivo temporal para que no quede almacenado
+            try:
+                if os.path.exists(temp_path):
+                    os.remove(temp_path)
+            except Exception:
+                pass
         
         # Convert image to base64 for preview
         img = Image.open(io.BytesIO(image_bytes))
@@ -279,12 +317,19 @@ async def process_image(
         
         buffer = io.BytesIO()
         img.save(buffer, format='PNG')
+
         img_base64 = base64.b64encode(buffer.getvalue()).decode()
-        
+        data_uri = f"data:image/png;base64,{img_base64}"
+
+        try:
+            await register_image_record(data_uri, buffer.getvalue())
+        except Exception as e:
+            print("Warning: no se pudo registrar imagen:", e)
+
         return JSONResponse({
             "success": True,
             "sequence": sequence,
-            "image_preview": f"data:image/png;base64,{img_base64}",
+            "image_preview": data_uri,
             "total_lines": len(sequence) - 1
         })
     
@@ -384,12 +429,38 @@ def send_feedback(feedback: Feedback):
         return {"success": "Formulario enviado correctamente"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error al enviar: {str(e)}")
-    
-    from fastapi.responses import FileResponse
 
 @app.get("/ads.txt")
 async def ads():
     return FileResponse("ads.txt")
+
+class ImageRegisterRequest(BaseModel):
+    image_data: str  # data:image/png;base64,...  (o base64 sin prefijo)
+    # opcional: si quieres pasar raw bytes hash, pero no es obligatorio
+    hash: Optional[str] = None
+
+@app.post("/register_image")
+async def register_image_endpoint(payload: ImageRegisterRequest):
+    """
+    Guarda la imagen (no repetida) en images.json.
+    """
+    try:
+        data_uri = payload.image_data
+        # Si vino sin prefijo "data:...", asumimos PNG y agregamos prefijo
+        if not data_uri.startswith("data:"):
+            data_uri = "data:image/png;base64," + data_uri
+
+        # Extraer base64 y convertir a bytes para hashing
+        try:
+            base64_part = data_uri.split(",", 1)[1]
+            raw_bytes = base64.b64decode(base64_part)
+        except Exception:
+            return JSONResponse({"success": False, "error": "Formato base64 inválido"}, status_code=400)
+
+        res = await register_image_record(data_uri, raw_bytes)
+        return {"success": True, "added": res["added"], "hash": res["hash"]}
+    except Exception as e:
+        return JSONResponse({"success": False, "error": str(e)}, status_code=500)
 
 def update_ads_txt():
     try:
@@ -416,8 +487,11 @@ async def schedule_ads_update(interval_seconds: int = 3600):
 
 @app.on_event("startup")
 async def startup_event():
-    # Ejecuta la tarea en segundo plano
+    # Ejecuta la tarea en segundo plano (ads update ya existente)
     asyncio.create_task(schedule_ads_update(interval_seconds=3600))  # cada 1 hora
+
+    # Tarea para reporte semanal (miércoles 00:00 America/Santiago)
+    asyncio.create_task(schedule_weekly_report())
 
 if __name__ == "__main__":
     import uvicorn

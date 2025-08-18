@@ -28,7 +28,7 @@ def import_picture_and_get_pixel_array():
     global IMG_WIDTH, IMG_HEIGHT, IMG_SIZE_SQ, source_image
     
     # Load image and resize if too large (optimization)
-    img = Image.open("./ae300.jpg")
+    img = Image.open("./image.jpg")
     
     # Resize if image is too large for faster processing
     max_size = 800
@@ -43,8 +43,8 @@ def import_picture_and_get_pixel_array():
     IMG_WIDTH, IMG_HEIGHT = img.size
     IMG_SIZE_SQ = IMG_WIDTH * IMG_HEIGHT
     
-    print(f"Image size: {IMG_WIDTH} x {IMG_HEIGHT}")
-    print(f"Pixels loaded: {IMG_SIZE_SQ}")
+    # print(f"Image size: {IMG_WIDTH} x {IMG_HEIGHT}")
+    # print(f"Pixels loaded: {IMG_SIZE_SQ}")
     
     # Convert to numpy array (faster than manual conversion)
     source_image = np.array(img, dtype=np.float64).flatten()
@@ -111,7 +111,7 @@ def get_line_pixels(pin1, pin2):
 
 def precalculate_all_potential_lines():
     """Precalculate all potential lines between pins - OPTIMIZED"""
-    print("Precalculating lines with parallel processing...")
+    # print("Precalculating lines with parallel processing...")
     
     # Use parallel processing for line calculation
     pairs = []
@@ -142,7 +142,7 @@ def update_error_fast(error, indices, weight):
 
 def calculate_lines():
     """Main algorithm to calculate the line sequence - HIGHLY OPTIMIZED"""
-    print("Drawing Lines with optimizations...")
+    # print("Drawing Lines with optimizations...")
     
     # Initialize error array (vectorized operation)
     error = 255.0 - source_image.copy()
@@ -173,7 +173,7 @@ def calculate_lines():
         
         # Batch process candidates
         if not candidates:
-            print(f"No valid candidates at line {line_num}")
+            # print(f"No valid candidates at line {line_num}")
             break
             
         # Find best candidate
@@ -187,7 +187,7 @@ def calculate_lines():
                 best_indices = indices
         
         if best_pin == -1:
-            print(f"No valid pin found at line {line_num}")
+            # print(f"No valid pin found at line {line_num}")
             break
         
         # Add best pin to sequence
@@ -205,16 +205,17 @@ def calculate_lines():
         current_pin = best_pin
         
         if line_num % 100 == 0:
-            print(f"Processed {line_num} lines...")
+            # print(f"Processed {line_num} lines...")
+            pass
     
-    print(f"Final line sequence length: {len(line_sequence)}")
-    print(f"Line sequence: {line_sequence}")
+    # print(f"Final line sequence length: {len(line_sequence)}")
+    # print(f"Line sequence: {line_sequence}")
     return line_sequence
 
 def main():
     global source_image
     
-    print("Hello, world.")
+    # print("Hello, world.")
     start_time = time.time()
     
     # Load and process image
@@ -231,9 +232,9 @@ def main():
     
     end_time = time.time()
     diff = end_time - start_time
-    print(f"Total time taken: {diff:.6f} seconds")
+    # print(f"Total time taken: {diff:.6f} seconds")
     
-    print("End")
+    # print("End")
     return line_sequence
 
 if __name__ == "__main__":
