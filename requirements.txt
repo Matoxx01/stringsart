@@ -1,9 +1,9 @@
 fastapi
-uvicorn
+uvicorn[standard]
+python-multipart
+aiofiles
+Pillow
 numpy
-pillow
+python-dotenv
 numba
 scipy
-python-dotenv
-jinja2
-pydantic
