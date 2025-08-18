@@ -1,10 +1,10 @@
-class StringArtSimulator {
+class StringArtGenerator {
     constructor() {
         this.PINS = 240;
         this.sequence = [];
         this.currentStep = 0;
         this.isAnimating = false;
-        this.animationSpeed = 500;
+        this.animationSpeed = 100;
         this.pinCoords = [];
         
         this.originalCanvas = document.getElementById('originalCanvas');
@@ -16,23 +16,188 @@ class StringArtSimulator {
         this.calculatePinCoords();
         this.initializeCanvas();
     }
+
     setupEventListeners() {
-        document.getElementById('imageInput').addEventListener('change', (e) => this.loadImage(e));
-        document.getElementById('sequenceInput').addEventListener('input', (e) => this.loadSequence(e));
+        document.getElementById('imageForm').addEventListener('submit', (e) => this.processImage(e));
+        document.getElementById('templateForm').addEventListener('submit', (e) => this.generateTemplate(e));
         document.getElementById('startBtn').addEventListener('click', () => this.startAnimation());
         document.getElementById('pauseBtn').addEventListener('click', () => this.pauseAnimation());
         document.getElementById('nextBtn').addEventListener('click', () => this.nextStep());
         document.getElementById('prevBtn').addEventListener('click', () => this.previousStep());
         document.getElementById('resetBtn').addEventListener('click', () => this.reset());
         document.getElementById('speedSlider').addEventListener('input', (e) => this.updateSpeed(e));
-        // Tecla Espacio = siguiente paso
+        
+        // Space key for next step
         document.addEventListener('keydown', (e) => {
-            if (e.code === 'Space') {
-                e.preventDefault(); // evita scroll con espacio
+            if (e.code === 'Space' && !e.target.matches('input, textarea')) {
+                e.preventDefault();
                 this.nextStep();
             }
         });
     }
+
+    async processImage(event) {
+        event.preventDefault();
+        
+        const formData = new FormData(event.target);
+        
+        document.getElementById('loading').style.display = 'block';
+        this.showAlert('Procesando imagen...', 'info');
+        
+        try {
+            const response = await fetch('/process_image', {
+                method: 'POST',
+                body: formData
+            });
+            
+            const result = await response.json();
+            
+            if (result.success) {
+                this.sequence = result.sequence;
+                this.PINS = parseInt(document.getElementById('pins').value);
+                
+                // Show original image
+                const img = new Image();
+                img.onload = () => {
+                    const canvasWidth = this.originalCanvas.width;
+                    const canvasHeight = this.originalCanvas.height;
+
+                    const imgRatio = img.width / img.height;
+                    const canvasRatio = canvasWidth / canvasHeight;
+
+                    let drawWidth, drawHeight, offsetX, offsetY;
+
+                    if (imgRatio > canvasRatio) {
+                        // Imagen más ancha → ajustamos al ancho
+                        drawWidth = canvasWidth;
+                        drawHeight = canvasWidth / imgRatio;
+                        offsetX = 0;
+                        offsetY = (canvasHeight - drawHeight) / 2;
+                    } else {
+                        // Imagen más alta → ajustamos a la altura
+                        drawHeight = canvasHeight;
+                        drawWidth = canvasHeight * imgRatio;
+                        offsetX = (canvasWidth - drawWidth) / 2;
+                        offsetY = 0;
+                    }
+
+                    this.originalCtx.clearRect(0, 0, canvasWidth, canvasHeight);
+                    this.originalCtx.drawImage(img, offsetX, offsetY, drawWidth, drawHeight);
+                };
+                img.src = result.image_preview;
+                
+                // Update sequence textarea
+                document.getElementById('sequenceInput').value = result.sequence.join(',');
+                
+                // Enable controls
+                this.calculatePinCoords();
+                this.reset();
+                this.enableControls();
+                
+                this.showAlert(`Secuencia generada exitosamente! ${result.total_lines} líneas.`, 'success');
+            } else {
+                this.showAlert(`Error: ${result.error}`, 'error');
+            }
+        } catch (error) {
+            this.showAlert(`Error de conexión: ${error.message}`, 'error');
+        } finally {
+            document.getElementById('loading').style.display = 'none';
+        }
+    }
+
+    // Reemplaza la función generateTemplate existente con esta versión:
+
+async generateTemplate(event) {
+    event.preventDefault();
+    
+    const formData = new FormData(event.target);
+    
+    this.showAlert('Generando plantilla...', 'info');
+    
+    try {
+        const response = await fetch('/generate_template', {
+            method: 'POST',
+            body: formData
+        });
+        
+        const result = await response.json();
+        
+        if (result.success) {
+            // Mostrar la plantilla en el modal centrado
+            this.showTemplatePreview(result);
+            this.showAlert('Plantilla generada exitosamente!', 'success');
+        } else {
+            this.showAlert(`Error: ${result.error}`, 'error');
+        }
+    } catch (error) {
+        this.showAlert(`Error de conexión: ${error.message}`, 'error');
+    }
+}
+
+// Agregar estas nuevas funciones a la clase StringArtGenerator:
+
+showTemplatePreview(result) {
+    const container = document.getElementById('templatePreviewContainer');
+    const imageContainer = document.getElementById('templateImageContainer');
+    const actionsContainer = document.getElementById('templateActions');
+    
+    // Limpiar contenido anterior
+    imageContainer.innerHTML = '';
+    actionsContainer.innerHTML = '';
+    
+    // Crear imagen de preview
+    if (result.template_preview) {
+        const previewImg = document.createElement('img');
+        previewImg.src = result.template_preview;
+        previewImg.alt = 'Preview de la plantilla';
+        imageContainer.appendChild(previewImg);
+    }
+    
+    // Crear botón de descarga
+    const downloadLink = document.createElement('a');
+    downloadLink.href = result.download_url;
+    downloadLink.download = result.filename;
+    downloadLink.textContent = `📥 Descargar ${result.filename}`;
+    downloadLink.className = 'btn btn-success';
+    
+    // Crear botón para cerrar
+    const closeBtn = document.createElement('button');
+    closeBtn.textContent = '❌ Cerrar';
+    closeBtn.className = 'btn btn-secondary';
+    closeBtn.onclick = () => this.hideTemplatePreview();
+    
+    actionsContainer.appendChild(downloadLink);
+    actionsContainer.appendChild(closeBtn);
+    
+    // Mostrar el modal
+    container.style.display = 'flex';
+    
+    // Configurar el botón de cerrar del modal
+    document.getElementById('templateCloseBtn').onclick = () => this.hideTemplatePreview();
+    
+    // Cerrar con ESC
+    document.addEventListener('keydown', this.handleEscKey.bind(this));
+    
+    // Cerrar al hacer clic fuera del contenido
+    container.onclick = (e) => {
+        if (e.target === container) {
+            this.hideTemplatePreview();
+        }
+    };
+}
+
+hideTemplatePreview() {
+    const container = document.getElementById('templatePreviewContainer');
+    container.style.display = 'none';
+    document.removeEventListener('keydown', this.handleEscKey.bind(this));
+}
+
+handleEscKey(event) {
+    if (event.key === 'Escape') {
+        this.hideTemplatePreview();
+    }
+}
+
     calculatePinCoords() {
         const centerX = this.stringCanvas.width / 2;
         const centerY = this.stringCanvas.height / 2;
@@ -46,104 +211,64 @@ class StringArtSimulator {
             this.pinCoords.push({ x, y });
         }
     }
+
     initializeCanvas() {
-        // String canvas - fondo blanco
+        // String canvas - white background
         this.stringCtx.fillStyle = '#ffffff';
         this.stringCtx.fillRect(0, 0, this.stringCanvas.width, this.stringCanvas.height);
         this.drawPins();
     }
+
     drawPins() {
         this.stringCtx.fillStyle = '#cccccc';
         this.pinCoords.forEach((pin, index) => {
             this.stringCtx.beginPath();
-            this.stringCtx.arc(pin.x, pin.y, 3, 0, 2 * Math.PI);
+            this.stringCtx.arc(pin.x, pin.y, 2, 0, 2 * Math.PI);
             this.stringCtx.fill();
             
-            // Mostrar número del pin cada 20 pins
-            if (index % 20 === 0) {
+            // Show pin numbers every 20 pins
+            if (index % 30 === 0) {
                 this.stringCtx.fillStyle = '#888888';
-                this.stringCtx.font = '12px Arial';
+                this.stringCtx.font = '10px Arial';
                 this.stringCtx.textAlign = 'center';
-                this.stringCtx.fillText(index.toString(), pin.x, pin.y - 10);
+                this.stringCtx.fillText(index.toString(), pin.x, pin.y - 8);
                 this.stringCtx.fillStyle = '#cccccc';
             }
         });
     }
-    loadImage(event) {
-        const file = event.target.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            const img = new Image();
-            img.onload = () => {
-                // Redimensionar imagen para que quepa en el canvas
-                const scale = Math.min(
-                    this.originalCanvas.width / img.width,
-                    this.originalCanvas.height / img.height
-                );
-                
-                const newWidth = img.width * scale;
-                const newHeight = img.height * scale;
-                const x = (this.originalCanvas.width - newWidth) / 2;
-                const y = (this.originalCanvas.height - newHeight) / 2;
-                
-                this.originalCtx.fillStyle = '#fff';
-                this.originalCtx.fillRect(0, 0, this.originalCanvas.width, this.originalCanvas.height);
-                this.originalCtx.drawImage(img, x, y, newWidth, newHeight);
-            };
-            img.src = e.target.result;
-        };
-        reader.readAsDataURL(file);
-    }
-    loadSequence(event) {
-        const text = event.target.value.trim();
-        if (!text) {
-            this.sequence = [];
-            return;
-        }
-        try {
-            this.sequence = text.split(',').map(num => {
-                const parsed = parseInt(num.trim());
-                if (isNaN(parsed) || parsed < 0 || parsed >= this.PINS) {
-                    throw new Error(`Número inválido: ${num}`);
-                }
-                return parsed;
-            });
-            
-            this.updateProgressInfo();
-            document.getElementById('startBtn').disabled = false;
-            document.getElementById('nextBtn').disabled = false;
-        } catch (error) {
-            alert('Error en la secuencia: ' + error.message);
-            this.sequence = [];
-        }
-    }
+
     startAnimation() {
         if (this.sequence.length === 0) {
-            alert('Por favor, carga una imagen y una secuencia válida primero.');
+            this.showAlert('Por favor, procesa una imagen primero.', 'error');
             return;
         }
+        
         this.isAnimating = true;
         document.getElementById('startBtn').disabled = true;
         document.getElementById('pauseBtn').disabled = false;
         
         this.animationLoop();
     }
+
     pauseAnimation() {
         this.isAnimating = false;
         document.getElementById('startBtn').disabled = false;
         document.getElementById('pauseBtn').disabled = true;
     }
+
     animationLoop() {
         if (!this.isAnimating || this.currentStep >= this.sequence.length - 1) {
             this.pauseAnimation();
             return;
         }
+        
         this.nextStep();
         setTimeout(() => this.animationLoop(), this.animationSpeed);
     }
+
     nextStep() {
         if (this.currentStep >= this.sequence.length - 1) return;
+        
         const fromPin = this.sequence[this.currentStep];
         const toPin = this.sequence[this.currentStep + 1];
         
@@ -153,29 +278,37 @@ class StringArtSimulator {
         this.updateStepDisplay(fromPin, toPin);
         this.updateProgressInfo();
     }
+
     previousStep() {
         if (this.currentStep <= 0) return;
-        // Reiniciar canvas para redibujar hasta el paso anterior
+        
+        // Reinitialize canvas and redraw up to previous step
         this.initializeCanvas();
-        let lastStep = this.currentStep - 1;
-        for (let i = 0; i < lastStep; i++) {
+        let targetStep = this.currentStep - 1;
+        
+        for (let i = 0; i < targetStep; i++) {
             const fromPin = this.sequence[i];
             const toPin = this.sequence[i + 1];
             this.drawLine(fromPin, toPin);
         }
-        this.currentStep = lastStep;
+        
+        this.currentStep = targetStep;
+        
         const fromPin = this.sequence[this.currentStep - 1] ?? 0;
         const toPin = this.sequence[this.currentStep];
         this.updateStepDisplay(fromPin, toPin);
         this.updateProgressInfo();
     }
+
     drawLine(fromPin, toPin) {
+        if (fromPin >= this.pinCoords.length || toPin >= this.pinCoords.length) return;
+        
         const fromCoord = this.pinCoords[fromPin];
         const toCoord = this.pinCoords[toPin];
         
         this.stringCtx.strokeStyle = '#000000';
-        this.stringCtx.lineWidth = 0.8;
-        this.stringCtx.globalAlpha = 0.25;
+        this.stringCtx.lineWidth = 0.6;
+        this.stringCtx.globalAlpha = 0.3;
         
         this.stringCtx.beginPath();
         this.stringCtx.moveTo(fromCoord.x, fromCoord.y);
@@ -184,27 +317,83 @@ class StringArtSimulator {
         
         this.stringCtx.globalAlpha = 1.0;
     }
+
     updateStepDisplay(fromPin, toPin) {
-        document.getElementById('stepDisplay').textContent = `Pin ${fromPin + 1} → Pin ${toPin + 1}`;
+        document.getElementById('stepDisplay').textContent = `Pin ${fromPin} → Pin ${toPin}`;
     }
+
     updateProgressInfo() {
         const total = this.sequence.length - 1;
         document.getElementById('progressInfo').textContent = `Línea: ${this.currentStep} / ${total}`;
     }
+
     updateSpeed(event) {
         this.animationSpeed = parseInt(event.target.value);
         document.getElementById('speedDisplay').textContent = `${this.animationSpeed}ms`;
     }
+
     reset() {
         this.pauseAnimation();
         this.currentStep = 0;
         this.initializeCanvas();
         this.updateStepDisplay(0, 0);
         this.updateProgressInfo();
-        document.getElementById('startBtn').disabled = this.sequence.length === 0;
+    }
+
+    enableControls() {
+        document.getElementById('startBtn').disabled = false;
+        document.getElementById('nextBtn').disabled = false;
+        document.getElementById('prevBtn').disabled = false;
+        document.getElementById('resetBtn').disabled = false;
+    }
+
+    showAlert(message, type) {
+        const alertsContainer = document.getElementById('alerts');
+        const alert = document.createElement('div');
+        alert.className = `alert alert-${type === 'error' ? 'error' : 'success'}`;
+        alert.textContent = message;
+        
+        alertsContainer.innerHTML = '';
+        alertsContainer.appendChild(alert);
+        
+        // Auto remove after 5 seconds
+        setTimeout(() => {
+            if (alert.parentElement) {
+                alert.remove();
+            }
+        }, 5000);
     }
 }
-// Inicializar la aplicación cuando se carga la página
+
+// Initialize the application when page loads
 document.addEventListener('DOMContentLoaded', () => {
-    new StringArtSimulator();
+    new StringArtGenerator();
+
+    document.getElementById("satisfactionForm").addEventListener("submit", async function(e) {
+    e.preventDefault();
+    
+    const data = {
+        name: document.getElementById("name").value,
+        email: document.getElementById("email").value,
+        comment: document.getElementById("comment").value
+    };
+
+    try {
+        const response = await fetch("/send-feedback", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(data)
+        });
+
+        const result = await response.json();
+        if (response.ok) {
+            alert("✅ Gracias por tu comentario, fue enviado correctamente.");
+            this.reset();
+        } else {
+            alert("❌ Error: " + result.detail);
+        }
+    } catch (error) {
+        alert("❌ No se pudo conectar con el servidor.");
+    }
+});
 });

@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>String Art Generator</title>
+    <link rel="stylesheet" href="../static/index.css">
+    <link rel="icon" href="/static/favicon.svg" type="image/x-icon">
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🎨 String Art Generator</h1>
+            <p>Convierte cualquier imagen en arte de hilo con algoritmos avanzados</p>
+        </div>
+
+        <b class="advice" >Para mejor experiencia en computador ponga el zoom en 75%</b>
+        
+        <div class="content">
+            <div class="section">
+                <h2>📸 Cargar Imagen y Configurar Parámetros</h2>
+                <form id="imageForm" enctype="multipart/form-data">
+                    <div class="form-group">
+                        <div class="file-input-wrapper">
+                            <input type="file" id="imageInput" name="image" class="file-input" accept="image/*" required>
+                            <label for="imageInput" class="file-input-label">
+                                📁 Seleccionar Imagen (JPG, PNG, GIF)
+                            </label>
+                        </div>
+                    </div>
+                    
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="pins">Número de Pines o Clavos:</label>
+                            <input type="number" id="pins" name="pins" value="240" min="50" max="500">
+                        </div>
+                        <div class="form-group">
+                            <label for="minDistance">Distancia Mínima:</label>
+                            <input type="number" id="minDistance" name="min_distance" value="30" min="5" max="100">
+                        </div>
+                        <div class="form-group">
+                            <label for="maxLines">Máximo de Líneas:</label>
+                            <input type="number" id="maxLines" name="max_lines" value="4000" min="500" max="10000">
+                        </div>
+                        <div class="form-group">
+                            <label for="lineWeight">Grosor de Línea:</label>
+                            <input type="number" id="lineWeight" name="line_weight" value="30" min="10" max="100">
+                        </div>
+                    </div>
+                    
+                    <button type="submit" class="btn btn-primary">🚀 Generar Secuencia</button>
+                </form>
+            </div>
+
+            <div class="loading" id="loading">
+                <div class="spinner"></div>
+                <p>Procesando imagen y generando secuencia...</p>
+            </div>
+
+            <div id="alerts"></div>
+
+            <div class="section">
+                <h2>🎯 Plantilla para Impresión</h2>
+                <form id="templateForm">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="templatePins">Número de Puntos:</label>
+                            <input type="number" id="templatePins" name="pins" value="240" min="50" max="500">
+                        </div>
+                        <div class="form-group">
+                            <label for="pointSize">Tamaño de Puntos:</label>
+                            <input type="number" id="pointSize" name="point_size" value="20" min="5" max="50">
+                        </div>
+                        <div class="form-group">
+                            <label for="imageSize">Tamaño de Imagen (cm):</label>
+                            <input type="number" id="imageSize" name="image_size" value="60" min="20" max="100">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="circleSize">Círculo Interno (cm):</label>
+                            <input type="number" id="circleSize" name="circle_size" value="53" min="20" max="90">
+                        </div>
+                        <div class="form-group">
+                            <label for="outerCircle">Círculo Externo (cm):</label>
+                            <input type="number" id="outerCircle" name="outer_circle" value="56" min="25" max="95">
+                        </div>
+                        <div class="form-group">
+                            <label for="lineWidth">Grosor de Línea:</label>
+                            <input type="number" id="lineWidth" name="line_width" value="20" min="5" max="50">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="filename">Nombre del Archivo:</label>
+                        <input type="text" id="filename" name="filename" value="plantilla_string_art">
+                    </div>
+                    
+                    <button type="submit" class="btn btn-success">📋 Generar Plantilla</button>
+                </form>
+            </div>
+
+            <div class="template-preview-container" id="templatePreviewContainer">
+                <div class="template-preview-content">
+                    <button class="template-close-btn" id="templateCloseBtn">&times;</button>
+                    <h3>📋 Plantilla Generada</h3>
+                    <div id="templateImageContainer">
+                        <!-- Aquí se insertará la imagen -->
+                    </div>
+                    <div class="template-actions" id="templateActions">
+                        <!-- Aquí se insertarán los botones de acción -->
+                    </div>
+                </div>
+            </div>
+
+            <div class="section">
+                <h3>Secuencia Generada:</h3>
+                <textarea id="sequenceInput" class="sequence-textarea" placeholder="La secuencia de números aparecerá aquí después del procesamiento..." readonly>
+                </textarea>
+            </div>
+
+            <div class="canvas-container">
+                <div class="canvas-section">
+                    <h3>Imagen Original</h3>
+                    <canvas id="originalCanvas" width="400" height="400"></canvas>
+                </div>
+                <div class="canvas-section">
+                    <h3>String Art</h3>
+                    <canvas id="stringCanvas" width="700" height="700"></canvas>
+                </div>
+            </div>
+
+            <div class="controls">
+                <h3>Controles de Animación</h3>
+                
+                <b class="letra" >Puedes pasar con 'space' de a poco si se te es más cómodo</b>
+                <div class="control-row">
+                        <button id="startBtn" class="btn btn-primary" disabled>▶️ Iniciar</button>
+                        <button id="pauseBtn" class="btn btn-secondary" disabled>⏸️ Pausar</button>
+                        <button id="prevBtn" class="btn btn-warning" disabled>⏮️ Anterior</button>
+                        <button id="nextBtn" class="btn btn-success" disabled>⏭️ Siguiente</button>
+                        <button id="resetBtn" class="btn btn-secondary" disabled>🔄 Reiniciar</button>
+                </div>
+                
+                <div class="control-row">
+                    <div class="speed-control">
+                        <label for="speedSlider">Velocidad:</label>
+                        <input type="range" id="speedSlider" class="speed-slider" min="1" max="10000" value="3000">
+                        <span id="speedDisplay">100ms</span>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="progress-info" id="progressInfo">Línea: 0 / 0</div>
+            <div class="step-display" id="stepDisplay">Pin 0 → Pin 0</div>
+
+            <div class="section">
+                <h2>📝 Formulario de Satisfacción</h2>
+                <form id="satisfactionForm" >
+                    <div class="form-group">
+                        <label for="name">Nombre:</label>
+                        <input type="text" id="name" name="name" placeholder="Ingresa tu nombre">
+                    </div>
+                    <div class="form-group">
+                        <label for="email">Correo Electrónico:</label>
+                        <input type="email" id="email" name="email" placeholder="ejemplo@correo.com">
+                    </div>
+                    <div class="form-group">
+                        <label for="comment">Comentario:</label>
+                        <textarea id="comment" name="comment" rows="5" placeholder="Escribe tu comentario aquí..."></textarea>
+                    </div>
+                    <button type="submit" class="btn btn-primary">📩 Enviar</button>
+                </form>
+            </div>
+            
+        </div>
+    </div>
+
+    <script src="../static/index.js"></script>
+</body>
+</html>

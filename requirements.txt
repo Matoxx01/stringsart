@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+python-multipart
+jinja2
+numpy
+pillow
+python-dotenv
+numba
+pydantic
