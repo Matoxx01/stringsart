@@ -384,6 +384,18 @@ def send_feedback(feedback: Feedback):
         return {"success": "Formulario enviado correctamente"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error al enviar: {str(e)}")
+    
+    from fastapi.responses import FileResponse
+
+@app.get("/ads.txt")
+async def ads():
+    return FileResponse("ads.txt")
+
+# Agregar después de tus otros endpoints, antes del if __name__ == "__main__":
+
+@app.exception_handler(404)
+async def custom_404_handler(request: Request, exc):
+    return templates.TemplateResponse("404.html", {"request": request}, status_code=404)
 
 if __name__ == "__main__":
     import uvicorn
