@@ -465,34 +465,13 @@ async def register_image_endpoint(payload: ImageRegisterRequest):
     except Exception as e:
         return JSONResponse({"success": False, "error": str(e)}, status_code=500)
 
-def update_ads_txt():
-    try:
-        # Ejecuta el script PHP
-        result = subprocess.run(
-            ["php", "update_ads.php"],
-            capture_output=True,
-            text=True
-        )
-        print(result.stdout)  # Mensaje de éxito
-        if result.stderr:
-            print("Error:", result.stderr)
-    except Exception as e:
-        print("Falló la actualización de ads.txt:", e)
-
 @app.exception_handler(404)
 async def custom_404_handler(request: Request, exc):
     return templates.TemplateResponse("404.html", {"request": request}, status_code=404)
 
-async def schedule_ads_update(interval_seconds: int = 3600):
-    while True:
-        update_ads_txt()
-        await asyncio.sleep(interval_seconds)
 
 @app.on_event("startup")
 async def startup_event():
-    # Ejecuta la tarea en segundo plano (ads update ya existente)
-    asyncio.create_task(schedule_ads_update(interval_seconds=3600))  # cada 1 hora
-
     # Tarea para reporte semanal (miércoles 00:00 America/Santiago)
     asyncio.create_task(schedule_weekly_report())
 
