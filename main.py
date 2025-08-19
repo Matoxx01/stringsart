@@ -266,7 +266,9 @@ def generate_circle_template(pins=240, point_size=20, image_size=60, circle_size
 
 @app.get("/", response_class=HTMLResponse)
 async def read_root(request: Request):
-    return templates.TemplateResponse("index.html", {"request": request})
+    timestamp = int(time.time())
+    return templates.TemplateResponse("index.html", {"request": request, "timestamp": timestamp})
+
 
 @app.post("/process_image")
 async def process_image(

@@ -68,6 +68,16 @@ body {
     height: 20px;
 }
 
+.disclaimer {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 10px;
+}
+
+#buttonimage {
+    margin-bottom: 10px !important;
+}
+
 .label-row {
     display: flex;
     align-items: center;
